@@ -201,3 +201,6 @@ a.gdbtn{text-decoration:none}
 .memcard{width:64px;height:64px;font-size:30px;font-family:"Amiri",serif;border:2px solid var(--line);border-radius:10px;background:#12304a;color:transparent}
 .memcard.open{background:#fff;color:var(--ink)}
 .memcard.done{background:#e6f6e6;border-color:#1b8a3a;color:#1b8a3a}
+/* quran audio */
+.playbtn{font-weight:700}
+.loopbtn.on{background:#ffe9a8;border-color:#d4b13f}

@@ -300,6 +300,33 @@ function paintArabic(node, row) {
   }
   if (pos < txt.length) node.append(txt.slice(pos));
 }
+/* ---------- Quran audio (reciters) ---------- */
+const RECITERS = [   /* add more reciters here; id = audio edition on cdn.islamic.network */
+  { id: 'ar.alafasy', name: 'مشاري العفاسي · Alafasy' },
+  { id: 'ar.husary', name: 'محمود خليل الحصري · Husary' },
+  { id: 'ar.minshawi', name: 'محمد صديق المنشاوي · Minshawi' },
+  { id: 'ar.mahermuaiqly', name: 'ماهر المعيقلي · Al Muaiqly' },
+];
+const AYAH_GLOBAL = (() => { const start = [0]; META.forEach((m, i) => start[i + 1] = start[i] + m[4]); return (s, a) => start[s - 1] + a; })();
+let QA = { audio: null, key: null, loop: false };
+function ayahAudioUrl(s, a) { return 'https://cdn.islamic.network/quran/audio/128/' + (S.reciter || 'ar.alafasy') + '/' + AYAH_GLOBAL(s, a) + '.mp3'; }
+function paintAudioBtns() {
+  $$('.ayah .playbtn').forEach(b => { const k = b.closest('.ayah').dataset.key; b.textContent = (QA.key === k && QA.audio && !QA.audio.paused) ? '⏸ إيقاف مؤقت' : '▶ استماع'; });
+  $$('.loopbtn').forEach(b => b.classList.toggle('on', QA.loop));
+}
+function playAyah(s, a) {
+  const key = s + ':' + a;
+  if (!QA.audio) {
+    QA.audio = new Audio();
+    QA.audio.onplay = paintAudioBtns; QA.audio.onpause = paintAudioBtns;
+    QA.audio.onended = () => { if (QA.loop) { QA.audio.currentTime = 0; QA.audio.play().catch(() => {}); } else paintAudioBtns(); };
+    QA.audio.onerror = () => { toast('تعذر تشغيل الصوت — تأكد من الإنترنت', 3000); paintAudioBtns(); };
+  }
+  if (QA.key === key && !QA.audio.paused) { QA.audio.pause(); return; }
+  QA.key = key; QA.audio.src = ayahAudioUrl(s, a); QA.audio.currentTime = 0;
+  QA.audio.play().catch(() => {});
+}
+
 function ayahCard(row, opts = {}) {
   const key = row[0] + ':' + row[1];
   const ar = el('span', { class: 'ar-text' }); const wrap = el('div', { class: 'ar', 'data-key': key, style: 'font-size:' + (opts.size || 30) + 'px' }, ar);
@@ -310,6 +337,8 @@ function ayahCard(row, opts = {}) {
     el('div', { style: 'display:flex;gap:8px;align-items:flex-start;direction:rtl' }, num, wrap),
     S.quran.showEn || opts.forceEn ? el('div', { class: 'en', dir: 'ltr' }, row[6], el('div', { class: 'note', text: 'English: Saheeh International' })) : '',
     el('div', { class: 'tools' },
+      el('button', { class: 'playbtn', text: '▶ استماع', onclick: (e) => { e.stopPropagation(); playAyah(row[0], row[1]); } }),
+      el('button', { class: 'loopbtn' + (QA.loop ? ' on' : ''), title: 'تكرار الآية عشان الطالب يعيد وراها', text: QA.loop ? '🔁 تكرار: شغال' : '🔁 تكرار', onclick: (e) => { e.stopPropagation(); QA.loop = !QA.loop; paintAudioBtns(); } }),
       el('button', { text: 'Tafsir', onclick: (e) => { e.stopPropagation(); selectAyah(row[0], row[1]); switchTab('tafsir'); } }),
       el('button', { text: 'Highlight ayah', onclick: (e) => { e.stopPropagation(); S.qhl.push({ id: uid(), s: row[0], a: row[1], start: 0, end: row[4].length, color: '#ffe45e', text: row[4] }); DB.set('qhl', S.qhl); renderQuran(); } }),
       el('button', { class: S.qbm.includes(key) ? 'bm' : '', text: S.qbm.includes(key) ? '★ Bookmarked' : '☆ Bookmark', onclick: (e) => { e.stopPropagation(); toggleBm(key); } }),
@@ -326,8 +355,10 @@ function renderQuran() {
   const pg = el('input', { type: 'number', min: 1, max: 604, placeholder: 'Page', style: 'width:70px' });
   pg.addEventListener('keydown', e => { if (e.key === 'Enter') { const n = +pg.value; const r = AYAT.find(x => x[2] === n); if (r) gotoAyah(r[0], r[1]); } });
   const en = el('input', { type: 'checkbox', onchange: e => { S.quran.showEn = e.target.checked; renderQuran(); } }); en.checked = S.quran.showEn;
+  const rsel = el('select', { title: 'القارئ', onchange: (e) => { S.reciter = e.target.value; DB.set('settings:reciter', S.reciter); } },
+    RECITERS.map(r => el('option', { value: r.id, text: '🎧 ' + r.name }))); rsel.value = S.reciter || 'ar.alafasy';
   v.append(el('div', { class: 'qbar' }, surahSel, q, el('button', { class: 'btn', text: 'Search', onclick: () => { S.quran.query = q.value.trim(); renderQuran(); $('#main').scrollTop = 0; } }),
-    pg, el('label', { class: 'small' }, en, ' English')));
+    pg, el('label', { class: 'small' }, en, ' English'), rsel));
   if (S.quran.query) {
     const qs = S.quran.query; let hits = [];
     if (/[\u0600-\u06FF]/.test(qs)) { if (!NORM) NORM = AYAT.map(r => normAr(r[5])); const nq = normAr(qs); AYAT.forEach((r, i) => { if (NORM[i].includes(nq)) hits.push(r); }); }
@@ -640,6 +671,7 @@ $('#restoreFile').onchange = async (e) => {
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) { }
   S.qhl = (await DB.get('qhl')) || []; S.qbm = (await DB.get('qbm')) || [];
   S.tafsirSlug = (await DB.get('settings:tafsir')) || S.tafsirSlug;
+  S.reciter = (await DB.get('settings:reciter')) || 'ar.alafasy';
   const at = await DB.get('settings:autoTranslate'); if (at !== undefined) S.tr.auto = at;
   await renderLib();
   S.openTabs = ((await DB.get('tabs')) || []).filter(id => S.files.some(f => f.id === id));
