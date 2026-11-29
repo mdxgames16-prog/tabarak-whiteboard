@@ -39,6 +39,11 @@ function drawItem(ctx, s) {
     ctx.beginPath(); ctx.ellipse((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2, Math.abs(s.x2 - s.x1) / 2, Math.abs(s.y2 - s.y1) / 2, 0, 0, 7); ctx.stroke();
   } else if (s.t === 'tri') {
     ctx.beginPath(); ctx.moveTo((s.x1 + s.x2) / 2, Math.min(s.y1, s.y2)); ctx.lineTo(s.x2, s.y2); ctx.lineTo(s.x1, s.y2); ctx.closePath(); ctx.stroke();
+  } else if (s.t === 'sticker') {
+    ctx.globalAlpha = 1;
+    ctx.font = (s.size || 44) + 'px "Segoe UI Emoji","Noto Color Emoji",serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(s.e, s.x, s.y);
   } else if (s.t === 'text') {
     ctx.globalAlpha = 1;
     ctx.font = (s.size || 28) + 'px "Segoe UI","Amiri",Tahoma,sans-serif';
@@ -255,6 +260,10 @@ function onDown(e) {
   const [wx, wy] = toWorld(e);
   if (BD.tool === 'pan') { BD.panStart = { cx: e.clientX, cy: e.clientY, vx: BD.view.x, vy: BD.view.y }; return; }
   if (BD.tool === 'text') { startTextInput(wx, wy); return; }
+  if (BD.tool === 'sticker') {
+    const item = { t: 'sticker', e: BD.sticker || '⭐', x: wx, y: wy, size: 44 };
+    pg().strokes.push(item); pushHist({ k: 'add', item }); renderInk(); bdSave(); return;
+  }
   const w = BD.tool === 'er' ? BD.size * 3 : BD.tool === 'hl' ? BD.size * 3 : BD.tool === 'laser' ? Math.max(3, BD.size) : BD.size;
   if (BD.tool === 'pen' || BD.tool === 'hl' || BD.tool === 'er') {
     BD.cur = { t: BD.tool, c: BD.color, w, p: [wx, wy] };
@@ -471,8 +480,17 @@ function buildBoardUI(v) {
   stage.append(BD.bgCv, BD.inkCv, BD.objLayer);
 
   const tb = {};
+  let stickPop = null;
   const tool = (k, label, title) => {
-    const b = el('button', { class: 'ptool' + (BD.tool === k ? ' on' : ''), title, onclick: () => { BD.tool = k; Object.entries(tb).forEach(([kk, bb]) => bb.classList.toggle('on', kk === k)); stage.classList.toggle('panning', k === 'pan'); } }, label);
+    const b = el('button', { class: 'ptool' + (BD.tool === k ? ' on' : ''), title, onclick: () => {
+      BD.tool = k; Object.entries(tb).forEach(([kk, bb]) => bb.classList.toggle('on', kk === k)); stage.classList.toggle('panning', k === 'pan');
+      if (stickPop) { stickPop.remove(); stickPop = null; }
+      if (k === 'sticker') {
+        const EMO = ['⭐', '😀', '❤️', '✅', '🎈', '👏', '🌙', '☀️', '🌸', '🎁', '🔥', '💡'];
+        stickPop = el('div', { class: 'stickpop' }, EMO.map(em => el('button', { class: 'stickbtn', onclick: () => { BD.sticker = em; tb.sticker.textContent = em; stickPop.remove(); stickPop = null; } }, em)));
+        b.after(stickPop);
+      }
+    } }, label);
     tb[k] = b; return b;
   };
   const row1 = el('div', { class: 'padrow' });
@@ -481,7 +499,7 @@ function buildBoardUI(v) {
     el('span', { class: 'sep' }),
     tool('line', '╱', 'Line · خط'), tool('arrow', '➤', 'Arrow · سهم'), tool('rect', '▭', 'Rectangle · مستطيل'),
     tool('ellipse', '◯', 'Circle · دائرة'), tool('tri', '△', 'Triangle · مثلث'),
-    tool('text', 'T', 'Text · نص'), tool('laser', '🔴', 'Laser pointer · مؤشر'), tool('pan', '✋', 'Move the board · تحريك'),
+    tool('text', 'T', 'Text · نص'), tool('laser', '🔴', 'Laser pointer · مؤشر'), tool('pan', '✋', 'Move the board · تحريك'), tool('sticker', '😀', 'Stickers · ملصقات'),
     el('span', { class: 'sep' }));
   const sws = [];
   INK2.forEach(c => {

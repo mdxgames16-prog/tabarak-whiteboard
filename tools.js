@@ -176,9 +176,133 @@ async function studentsModal() {
   list();
 }
 
+/* ---------------- lesson recording (board canvas + microphone) ---------------- */
+const REC = { mr: null, chunks: [], raf: 0, mic: null, ac: null };
+function recordModal() {
+  const ov = el('div', { class: 'modalbk' });
+  const status = el('p', { class: 'note', text: 'Records the whiteboard drawing and your voice into a video file on this device.' });
+  const startB = el('button', { class: 'btn', text: '⏺ ابدأ التسجيل · Start' });
+  const stopB = el('button', { class: 'btn alt', text: '⏹ إيقاف وحفظ · Stop & save', disabled: '' });
+  startB.onclick = async () => {
+    if (!window.BD || !BD.inkCv || S.view !== 'board') { toast('Open the whiteboard first'); return; }
+    const r = BD.stage.getBoundingClientRect();
+    const cv = el('canvas', { width: Math.round(r.width * 2), height: Math.round(r.height * 2) });
+    const cx = cv.getContext('2d');
+    const draw = () => {
+      cx.fillStyle = BOARD_BG[BD.bg]; cx.fillRect(0, 0, cv.width, cv.height);
+      cx.drawImage(BD.bgCv, 0, 0, cv.width, cv.height); cx.drawImage(BD.inkCv, 0, 0, cv.width, cv.height);
+      REC.raf = requestAnimationFrame(draw);
+    };
+    draw();
+    const stream = cv.captureStream(30);
+    try {
+      REC.mic = await navigator.mediaDevices.getUserMedia({ audio: true });
+      REC.ac = new (window.AudioContext || window.webkitAudioContext)();
+      const dest = REC.ac.createMediaStreamDestination();
+      REC.ac.createMediaStreamSource(REC.mic).connect(dest);
+      stream.addTrack(dest.stream.getAudioTracks()[0]);
+    } catch (e) { toast('Microphone not allowed — recording picture only'); }
+    REC.chunks = [];
+    try { REC.mr = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp9' }); }
+    catch (e) { REC.mr = new MediaRecorder(stream); }
+    REC.mr.ondataavailable = (e) => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+    REC.mr.onstop = () => {
+      cancelAnimationFrame(REC.raf);
+      if (REC.mic) REC.mic.getTracks().forEach(t => t.stop());
+      if (REC.ac) REC.ac.close().catch(() => { });
+      const blob = new Blob(REC.chunks, { type: 'video/webm' });
+      const a = el('a', { download: 'tabarak-lesson-' + new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-') + '.webm', href: URL.createObjectURL(blob) });
+      document.body.append(a); a.click(); a.remove();
+      status.textContent = 'Saved the video to Downloads.';
+      startB.removeAttribute('disabled'); stopB.setAttribute('disabled', '');
+    };
+    REC.mr.start(500);
+    status.textContent = '🔴 Recording… draw and talk. Tap Stop when done.';
+    startB.setAttribute('disabled', ''); stopB.removeAttribute('disabled');
+  };
+  stopB.onclick = () => { if (REC.mr && REC.mr.state !== 'inactive') REC.mr.stop(); };
+  const box = el('div', { class: 'modal' },
+    el('h3', { text: '🎥 تسجيل الدرس · Record lesson' }), status,
+    el('div', { class: 'row' }, startB, stopB, el('button', { class: 'btn alt sm', text: 'Close', onclick: () => { if (REC.mr && REC.mr.state !== 'inactive') REC.mr.stop(); ov.remove(); } })));
+  ov.append(box); document.body.append(ov);
+  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) ov.remove(); });
+}
+
+/* ---------------- X-O game ---------------- */
+function xoModal() {
+  const ov = el('div', { class: 'modalbk' });
+  let board = Array(9).fill(''), turn = 'X', over = false;
+  const status = el('div', { class: 'wheelresult', text: 'دور X' });
+  const cells = [];
+  const WINS = [[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+  function check() {
+    for (const [a, b, c] of WINS) if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
+    return board.every(x => x) ? 'tie' : '';
+  }
+  const grid = el('div', { class: 'xogrid' });
+  for (let i = 0; i < 9; i++) {
+    const c = el('button', { class: 'xocell', onclick: () => {
+      if (over || board[i]) return;
+      board[i] = turn; c.textContent = turn; c.classList.add(turn === 'X' ? 'x' : 'o');
+      const w = check();
+      if (w) { over = true; status.textContent = w === 'tie' ? 'تعادل! Draw' : '🎉 فاز ' + w + ' !'; if (w !== 'tie') SFX.fanfare(); }
+      else { turn = turn === 'X' ? 'O' : 'X'; status.textContent = 'دور ' + turn; }
+    } }, '');
+    cells.push(c); grid.append(c);
+  }
+  const box = el('div', { class: 'modal' },
+    el('h3', { text: '❌⭕ إكس أو · X-O' }), status, grid,
+    el('div', { class: 'row' },
+      el('button', { class: 'btn sm', text: 'من جديد · Restart', onclick: () => { board = Array(9).fill(''); turn = 'X'; over = false; status.textContent = 'دور X'; cells.forEach(c => { c.textContent = ''; c.classList.remove('x', 'o'); }); } }),
+      el('button', { class: 'btn alt sm', text: 'Close', onclick: () => ov.remove() })));
+  ov.append(box); document.body.append(ov);
+  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) ov.remove(); });
+}
+
+/* ---------------- memory matching (Arabic letters) ---------------- */
+function memoryModal() {
+  const ov = el('div', { class: 'modalbk' });
+  const LETTERS = ['أ', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د'];
+  let deck = [], open = [], matched = 0, tries = 0, lock = false;
+  const status = el('div', { class: 'wheelresult', text: 'قلّب كرتين متشابهتين' });
+  const grid = el('div', { class: 'memgrid' });
+  function build() {
+    deck = LETTERS.concat(LETTERS).map((ch, i) => ({ ch, id: i })).sort(() => Math.random() - 0.5);
+    open = []; matched = 0; tries = 0; lock = false; grid.textContent = '';
+    status.textContent = 'قلّب كرتين متشابهتين';
+    deck.forEach(card => {
+      const b = el('button', { class: 'memcard', onclick: () => {
+        if (lock || b.classList.contains('open') || b.classList.contains('done')) return;
+        b.textContent = card.ch; b.classList.add('open'); open.push({ b, card });
+        if (open.length === 2) {
+          tries++; lock = true;
+          if (open[0].card.ch === open[1].card.ch) {
+            open.forEach(x => x.b.classList.add('done')); matched++; SFX.correct(); open = []; lock = false;
+            status.textContent = 'أحسنت! ' + matched + ' / ' + LETTERS.length;
+            if (matched === LETTERS.length) { status.textContent = '🎉 خلصت الكل في ' + tries + ' محاولة!'; SFX.applause(); }
+          } else {
+            setTimeout(() => { open.forEach(x => { x.b.textContent = ''; x.b.classList.remove('open'); }); open = []; lock = false; }, 800);
+          }
+        }
+      } }, '');
+      grid.append(b);
+    });
+  }
+  const box = el('div', { class: 'modal' },
+    el('h3', { text: '🎴 ذاكرة الحروف · Letter memory' }), status, grid,
+    el('div', { class: 'row' },
+      el('button', { class: 'btn sm', text: 'من جديد · Restart', onclick: build }),
+      el('button', { class: 'btn alt sm', text: 'Close', onclick: () => ov.remove() })));
+  ov.append(box); document.body.append(ov); build();
+  ov.addEventListener('pointerdown', (e) => { if (e.target === ov) ov.remove(); });
+}
+
 /* wire the side-panel buttons (added in index.html) */
 document.addEventListener('DOMContentLoaded', () => {
   const w = document.getElementById('btnWheel'); if (w) w.onclick = wheelModal;
   const s = document.getElementById('btnSounds'); if (s) s.onclick = soundsModal;
   const st = document.getElementById('btnStudents'); if (st) st.onclick = studentsModal;
+  const rc = document.getElementById('btnRecord'); if (rc) rc.onclick = recordModal;
+  const xo = document.getElementById('btnXO'); if (xo) xo.onclick = xoModal;
+  const mm = document.getElementById('btnMemory'); if (mm) mm.onclick = memoryModal;
 });

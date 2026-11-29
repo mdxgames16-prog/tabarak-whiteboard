@@ -182,3 +182,15 @@ canvas.ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .stulog{max-height:200px;overflow:auto}
 .stulogrow{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #eee;padding:5px 2px;font-size:13px}
 a.gdbtn{text-decoration:none}
+
+/* stage 2: stickers + games */
+.stickpop{position:absolute;z-index:20;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 20px #0003;padding:6px;display:grid;grid-template-columns:repeat(6,34px);gap:2px}
+.stickbtn{border:0;background:none;font-size:20px;padding:4px;border-radius:6px}
+.stickbtn:hover{background:#eef4f8}
+.xogrid{display:grid;grid-template-columns:repeat(3,84px);gap:6px;justify-content:center;margin:10px 0}
+.xocell{width:84px;height:84px;font-size:40px;font-weight:800;border:2px solid var(--navy);border-radius:12px;background:#fff}
+.xocell.x{color:#d62828}.xocell.o{color:#1565c0}
+.memgrid{display:grid;grid-template-columns:repeat(4,64px);gap:6px;justify-content:center;margin:10px 0}
+.memcard{width:64px;height:64px;font-size:30px;font-family:"Amiri",serif;border:2px solid var(--line);border-radius:10px;background:#12304a;color:transparent}
+.memcard.open{background:#fff;color:var(--ink)}
+.memcard.done{background:#e6f6e6;border-color:#1b8a3a;color:#1b8a3a}
