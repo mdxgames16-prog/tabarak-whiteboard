@@ -140,3 +140,45 @@ canvas.ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 @media (max-width:800px){.padbar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}.padbar>*{flex:0 0 auto}.psw{width:30px;height:30px}.ptool{white-space:nowrap}}
 
 .gdbtn{display:block;width:calc(100% - 28px);margin:6px 14px;background:#fff;border:1px solid var(--cyan);color:var(--navy);border-radius:8px;padding:8px;font-weight:600;text-align:left}
+
+/* ---- board v2 ---- */
+.padbar.col{flex-direction:column;align-items:stretch;gap:4px}
+.padrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.padrow .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+.padrow input[type=range]{width:80px}
+.bgcv{z-index:1}
+.inkcv{z-index:2}
+.objlayer{position:absolute;inset:0;z-index:3;transform-origin:0 0;pointer-events:none;overflow:visible}
+.padstage.panning .inkcv{cursor:grab}
+.bobj{position:absolute;pointer-events:auto;background:#fff;border:2px solid #12304a33;border-radius:10px;box-shadow:0 3px 12px #0002;overflow:hidden}
+.bobjbar{display:flex;align-items:center;gap:6px;background:#12304a;color:#fff;padding:2px 6px;cursor:move;touch-action:none;font-size:13px}
+.bobjtitle{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bobjx{border:0;background:#ffffff22;color:#fff;border-radius:5px;width:22px;height:20px;font-size:12px;padding:0;flex:0 0 auto}
+.bobjbody img{display:block;width:100%}
+.bobjbody iframe{display:block;border:0}
+.bobjrz{position:absolute;right:0;bottom:0;width:20px;height:20px;cursor:nwse-resize;touch-action:none;background:linear-gradient(135deg,transparent 50%,#12304a88 50%)}
+.ayahcard{background:#fffdf6;padding:12px 14px 8px}
+.ayahcard .ac-ar{direction:rtl;text-align:right;font-family:"Amiri Quran","Amiri",serif;font-size:27px;line-height:2;color:#1e2a33}
+.ayahcard .ac-en{font-size:13.5px;color:#445;line-height:1.5;margin-top:6px}
+.ayahcard .ac-ref{font-size:11px;color:#8a7639;margin-top:6px;border-top:1px solid #e8ddc0;padding-top:4px}
+.inktext{position:absolute;z-index:5;background:transparent;border:1px dashed #1fa6d8;outline:none;font-family:"Segoe UI","Amiri",Tahoma,sans-serif;min-width:160px;padding:2px 4px}
+@media (max-width:800px){.padbar.col{overflow-x:hidden}.padrow{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}.padrow>*{flex:0 0 auto}}
+
+/* ---- modals / tools ---- */
+.modalbk{position:fixed;inset:0;z-index:60;background:#0007;display:flex;align-items:center;justify-content:center;padding:14px}
+.modal{background:#fff;border-radius:14px;padding:16px;max-width:430px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 10px 40px #0006}
+.modal.wide{max-width:560px}
+.modal h3{margin:0 0 10px;color:var(--navy)}
+.sfxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin:10px 0}
+.sfxbtn{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:16px 8px;font-size:15px}
+.sfxbtn:active{transform:scale(.96)}
+.wheelcv{display:block;margin:0 auto;max-width:100%}
+.wheelresult{text-align:center;font-size:22px;font-weight:700;color:var(--navy);min-height:30px;margin:6px 0}
+.sturow{display:flex;align-items:center;gap:6px;margin:5px 0}
+.stuname{flex:1;display:flex;justify-content:space-between;align-items:center;background:#f4f8fb;border:1px solid var(--line);border-radius:9px;padding:9px 12px;font-size:15px}
+.stuname .stuscore{color:#e2a100;font-weight:700}
+.sturow .bobjx{background:#b3261e}
+.stubig{font-size:34px;font-weight:800;color:#e2a100;text-align:center;margin:10px 0}
+.stulog{max-height:200px;overflow:auto}
+.stulogrow{display:flex;justify-content:space-between;gap:8px;border-bottom:1px solid #eee;padding:5px 2px;font-size:13px}
+a.gdbtn{text-decoration:none}
