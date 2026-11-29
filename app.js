@@ -83,7 +83,7 @@ const TAFSIRS = [
 
 /* ---------- app state ---------- */
 const S = {
-  view: 'welcome', files: [], docId: null,
+  view: 'welcome', files: [], docId: null, openTabs: [],
   ayah: null,                 // {s,a}
   tab: 'translate',
   tr: { src: '', out: '', target: 'auto', auto: true, busy: false, engine: '', err: '' },
@@ -347,13 +347,13 @@ function renderQuran() {
 
 /* ---------- views / library ---------- */
 function setView(v) {
+  if (S.view === 'doc' && v !== 'doc' && S.doc) saveDocState();
   S.view = v; if (innerWidth < 800 && v !== 'welcome') $('#side').classList.add('hide');
   $('#welcome').hidden = v !== 'welcome'; $('#quranView').hidden = v !== 'quran'; $('#docView').hidden = v !== 'doc'; $('#boardView').hidden = v !== 'board';
   $('#main').style.overflow = (v === 'doc' || v === 'board') ? 'hidden' : 'auto';
   $('#tabPageAyat').hidden = !(v === 'doc' && S.doc && S.doc.mushaf.on);
   $('#btnQuran').classList.toggle('on', v === 'quran');
-  if (v !== 'doc') { S.docId = null; }
-  renderLib();
+  renderLib(); renderTabs();
   if (S.tab === 'pageayat' && $('#tabPageAyat').hidden) S.tab = 'translate';
   switchTab(S.tab);
   DB.set('last', v === 'doc' ? { v, id: S.docId } : { v });
@@ -364,9 +364,9 @@ async function renderLib() {
   S.files.forEach(f => box.append(el('button', { class: 'libitem' + (S.docId === f.id ? ' on' : ''), onclick: () => openDoc(f.id) },
     el('span', { text: f.kind === 'pdf' ? '📕' : f.kind === 'image' ? '🖼️' : '📄' }),
     el('div', {}, el('b', { text: f.name }), el('small', { text: (f.size / 1048576).toFixed(1) + ' MB' })),
-    el('button', { class: 'del', title: 'Remove from library', onclick: async (e) => { e.stopPropagation(); if (confirm('Remove "' + f.name + '" and its highlights from this whiteboard?')) { await DB.delFile(f.id); await DB.del('ann:' + f.id); await DB.del('doc:' + f.id); if (S.docId === f.id) setView('welcome'); else renderLib(); } } }, '✕'))));
+    el('button', { class: 'del', title: 'Remove from library', onclick: async (e) => { e.stopPropagation(); if (confirm('Remove "' + f.name + '" and its highlights from this whiteboard?')) { await DB.delFile(f.id); await DB.del('ann:' + f.id); await DB.del('doc:' + f.id); evictDoc(f.id); S.openTabs = S.openTabs.filter(x => x !== f.id); saveTabs(); if (S.docId === f.id) { S.doc = null; S.docId = null; setView('board'); } else renderLib(); renderTabs(); } } }, '✕'))));
   if (!S.files.length) box.append(el('p', { class: 'small muted pad', text: 'Nothing added yet.' }));
-  updateStorage();
+  updateStorage(); renderTabs();
 }
 async function updateStorage() {
   try { const e = await navigator.storage.estimate(); $('#storeInfo').textContent = 'Saved here: ' + (e.usage / 1048576).toFixed(0) + ' MB'; } catch (e) { }
@@ -391,15 +391,59 @@ $('#btnQuran').onclick = openQuran;
 $('#btnSide').onclick = () => $('#side').classList.toggle('hide');
 $('#btnPanel').onclick = () => $('#panel').classList.toggle('hide');
 
+/* ---------- open-book tabs (browser-style) ---------- */
+const docCache = new Map(); const DOC_CACHE_MAX = 5;
+function evictDoc(id) {
+  const d = docCache.get(id); if (!d) return;
+  if (d.pdf) { try { d.pdf.destroy(); } catch (e) { } }
+  if (d.imgUrl) { try { URL.revokeObjectURL(d.imgUrl); } catch (e) { } }
+  docCache.delete(id);
+}
+function cacheDoc(d) {
+  evictDoc(d.id); docCache.set(d.id, d);
+  let guard = 20;
+  while (docCache.size > DOC_CACHE_MAX && guard--) {
+    const oldest = docCache.keys().next().value;
+    if (oldest === S.docId) { const v = docCache.get(oldest); docCache.delete(oldest); docCache.set(oldest, v); continue; }
+    evictDoc(oldest);
+  }
+}
+const saveTabs = () => DB.set('tabs', S.openTabs);
+function renderTabs() {
+  const strip = $('#docTabs'); if (!strip) return; strip.textContent = '';
+  strip.append(el('button', { class: 'tchip home' + (S.view === 'board' ? ' on' : ''), title: 'السبورة · Whiteboard', onclick: () => setView('board') }, '🧑‍🏫 ', el('span', { text: 'السبورة' })));
+  S.openTabs.forEach(id => {
+    const f = S.files.find(x => x.id === id); if (!f) return;
+    strip.append(el('button', { class: 'tchip' + (S.view === 'doc' && S.docId === id ? ' on' : ''), title: f.name, onclick: () => openDoc(id) },
+      el('span', { text: f.kind === 'pdf' ? '📕' : f.kind === 'image' ? '🖼️' : '📄' }),
+      el('span', { class: 'tname', text: f.name }),
+      el('span', { class: 'tx', title: 'Close tab · اقفل التبويب', onclick: (e) => { e.stopPropagation(); closeDocTab(id); } }, '✕')));
+  });
+}
+function closeDocTab(id) {
+  S.openTabs = S.openTabs.filter(x => x !== id); saveTabs(); evictDoc(id);
+  if (S.view === 'doc' && S.docId === id) {
+    const next = S.openTabs[S.openTabs.length - 1];
+    if (next) { openDoc(next); return; }
+    S.doc = null; S.docId = null; setView('board');
+  }
+  renderTabs();
+}
+
 /* ---------- document viewer ---------- */
 let io = null;
 async function openDoc(id) {
-  const rec = await DB.getFile(id); if (!rec) return;
-  if (S.doc && S.doc.pdf) { try { S.doc.pdf.destroy(); } catch (e) { } }
-  const st = (await DB.get('doc:' + id)) || {};
-  const ann = (await DB.get('ann:' + id)) || { hl: [], ink: {} };
-  S.docId = id;
-  S.doc = { id, rec, kind: rec.kind, zoom: st.zoom || 1, cur: st.page || 1, tool: 'select', color: '#ffe45e', ann, mushaf: st.mushaf || { on: false, offset: 0 }, pages: [], numPages: 1, ratio: 1.414, noText: false };
+  if (S.doc && S.doc.id !== id) saveDocState();
+  let d = docCache.get(id);
+  if (!d) {
+    const rec = await DB.getFile(id); if (!rec) return;
+    const st = (await DB.get('doc:' + id)) || {};
+    const ann = (await DB.get('ann:' + id)) || { hl: [], ink: {} };
+    d = { id, rec, kind: rec.kind, zoom: st.zoom || 1, cur: st.page || 1, tool: 'select', color: '#ffe45e', ann, mushaf: st.mushaf || { on: false, offset: 0 }, pages: [], numPages: 1, ratio: 1.414, noText: false };
+    cacheDoc(d);
+  } else { docCache.delete(id); docCache.set(id, d); }
+  S.docId = id; S.doc = d;
+  if (!S.openTabs.includes(id)) { S.openTabs.push(id); saveTabs(); }
   setView('doc'); buildDocUI(); await loadDoc();
 }
 function saveDocState() { const d = S.doc; if (d) DB.set('doc:' + d.id, { zoom: d.zoom, page: d.cur, mushaf: d.mushaf }); }
@@ -433,26 +477,37 @@ function setTool(k) {
   $$('.page').forEach(p => { p.classList.toggle('drawmode', k === 'pen' || k === 'erase'); p.classList.toggle('areamode', k === 'area'); $('.hlLayer', p) && $('.hlLayer', p).classList.toggle('erase', k === 'erase'); });
 }
 function fitW() { return Math.min(1000, $('#scroller').clientWidth - 30); }
+let loadSeq = 0;
 async function loadDoc() {
-  const d = S.doc, sc = $('#scroller');
+  const d = S.doc, sc = $('#scroller'); const tok = ++loadSeq;
+  const stale = () => tok !== loadSeq || S.doc !== d;
   if (d.kind === 'text') {
-    let t = await d.rec.blob.text(); if (/^(html|htm)$/.test(d.rec.ext)) t = new DOMParser().parseFromString(t, 'text/html').body.textContent;
+    let t = await d.rec.blob.text(); if (stale()) return;
+    if (/^(html|htm)$/.test(d.rec.ext)) t = new DOMParser().parseFromString(t, 'text/html').body.textContent;
     sc.append(el('div', { class: 'textdoc', dir: 'auto', text: t })); return;
   }
   if (d.kind === 'image') {
-    const url = URL.createObjectURL(d.rec.blob); const img = new Image(); await new Promise(r => { img.onload = r; img.src = url; });
-    d.numPages = 1; d.ratio = img.naturalHeight / img.naturalWidth; d.imgUrl = url; makePages(); return;
+    if (!d.imgUrl) {
+      const url = URL.createObjectURL(d.rec.blob); const img = new Image(); await new Promise(r => { img.onload = r; img.src = url; });
+      if (stale()) return;
+      d.ratio = img.naturalHeight / img.naturalWidth; d.imgUrl = url;
+    }
+    d.numPages = 1; makePages(); return;
   }
-  sc.append(el('div', { class: 'note', text: 'Opening…' }));
-  try {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
-    const buf = await d.rec.blob.arrayBuffer();
-    d.pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
-  } catch (e) { sc.textContent = ''; sc.append(el('div', { class: 'srcbox', style: 'color:#a22' }, 'Could not open this PDF: ' + (e.message || e))); return; }
-  d.numPages = d.pdf.numPages; const p1 = await d.pdf.getPage(1); const vp = p1.getViewport({ scale: 1 }); d.ratio = vp.height / vp.width;
+  if (!d.pdf) {
+    sc.append(el('div', { class: 'note', text: 'Opening…' }));
+    try {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
+      const buf = await d.rec.blob.arrayBuffer(); if (stale()) return;
+      d.pdf = await pdfjsLib.getDocument({ data: buf, isEvalSupported: false }).promise;
+    } catch (e) { if (stale()) return; sc.textContent = ''; sc.append(el('div', { class: 'srcbox', style: 'color:#a22' }, 'Could not open this PDF: ' + (e.message || e))); return; }
+    d.numPages = d.pdf.numPages; const p1 = await d.pdf.getPage(1); if (stale()) return;
+    const vp = p1.getViewport({ scale: 1 }); d.ratio = vp.height / vp.width;
+  }
+  if (stale()) return;
   $('#pgtot') && ($('#pgtot').textContent = ' / ' + d.numPages); $('#pgin') && ($('#pgin').max = d.numPages);
   sc.textContent = ''; makePages();
-  d.cur = Math.min(Math.max(1, d.cur), d.numPages); setTimeout(() => scrollToPage(d.cur, true), 30);
+  d.cur = Math.min(Math.max(1, d.cur), d.numPages); setTimeout(() => { if (!stale()) scrollToPage(d.cur, true); }, 30);
   sc.addEventListener('scroll', onDocScroll);
   sc.addEventListener('wheel', (e) => { if (e.ctrlKey) { e.preventDefault(); setZoom(S.doc.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1)); } }, { passive: false });
 }
@@ -587,6 +642,8 @@ $('#restoreFile').onchange = async (e) => {
   S.tafsirSlug = (await DB.get('settings:tafsir')) || S.tafsirSlug;
   const at = await DB.get('settings:autoTranslate'); if (at !== undefined) S.tr.auto = at;
   await renderLib();
+  S.openTabs = ((await DB.get('tabs')) || []).filter(id => S.files.some(f => f.id === id));
+  renderTabs();
   openBoard();
   if (innerWidth < 800) { $('#panel').classList.add('hide'); $('#side').classList.add('hide'); }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
