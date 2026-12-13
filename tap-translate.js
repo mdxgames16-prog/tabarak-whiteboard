@@ -1,8 +1,10 @@
 'use strict';
 /* Tap a word in a book and see its meaning right there.
    This is an add-on file: it changes nothing in the app. It only listens for a tap on the text of a
-   book page and shows its own small panel next to the word. Pages that are pictures (scans) have no
-   text to tap, so on those it offers to read the line from the image first (OCR) and then translate. */
+   book page and shows its own small panel next to the word, and it translates with the app's own
+   translateText so there is one translator and one cache. Pages that are pictures (scans) have no
+   text to tap, so on those it offers to read the line from the image first (OCR) and then translate
+   it, and it says plainly that the text came from the picture. */
 (function () {
   if (window.__tapTr) return; window.__tapTr = 1;
 
@@ -10,33 +12,41 @@
   var cache = new Map();
   var panel = null;
   var token = 0;
-  var lastTap = { t: 0, x: 0, y: 0 };
 
   function isAr(t) {
     var a = (t.match(/[\u0600-\u06FF]/g) || []).length;
     return a > t.replace(/\s/g, '').length / 3;
   }
 
-  /* ---------- translation: no key, no account ---------- */
+  /* ---------- translation: the app's own function first, no key, no account ---------- */
   async function translate(text, target) {
     var key = target + '|' + text;
     if (cache.has(key)) return cache.get(key);
     var out = '', engine = '';
-    try {
-      var r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + target + '&dt=t&q=' + encodeURIComponent(text));
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      var j = await r.json();
-      out = (j[0] || []).map(function (x) { return (x && x[0]) || ''; }).join('').trim();
-      if (!out) throw new Error('empty');
-      engine = 'Google Translate';
-    } catch (e) {
+    if (typeof window.translateText === 'function') {
       try {
-        var r2 = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=' + (isAr(text) ? 'ar' : 'en') + '|' + target);
-        var j2 = await r2.json();
-        if (j2.responseStatus !== 200) throw new Error(j2.responseDetails || 'MyMemory');
-        out = (j2.responseData.translatedText || '').trim();
-        engine = 'MyMemory';
-      } catch (e2) { throw new Error('الترجمة محتاجة إنترنت'); }
+        var r0 = await window.translateText(text, target);
+        out = (r0.out || '').trim(); engine = r0.engine || '';
+        if (!out) throw new Error('empty');
+      } catch (e0) { out = ''; }
+    }
+    if (!out) {
+      try {
+        var r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=' + target + '&dt=t&q=' + encodeURIComponent(text));
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        var j = await r.json();
+        out = (j[0] || []).map(function (x) { return (x && x[0]) || ''; }).join('').trim();
+        if (!out) throw new Error('empty');
+        engine = 'Google Translate';
+      } catch (e) {
+        try {
+          var r2 = await fetch('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=' + (isAr(text) ? 'ar' : 'en') + '|' + target);
+          var j2 = await r2.json();
+          if (j2.responseStatus !== 200) throw new Error(j2.responseDetails || 'MyMemory');
+          out = (j2.responseData.translatedText || '').trim();
+          engine = 'MyMemory';
+        } catch (e2) { throw new Error('الترجمة محتاجة إنترنت'); }
+      }
     }
     var v = { out: out, engine: engine, target: target };
     cache.set(key, v);
@@ -60,6 +70,7 @@
       '#tapTrPanel .tx{position:absolute;inset-inline-end:6px;inset-block-start:4px;border:0;background:transparent;font-size:16px;color:#9aa7b2;cursor:pointer}',
       '#tapTrPanel .ocrbtn{border:0;background:#12304a;color:#fff;border-radius:8px;padding:6px 10px;font-size:14px;margin-top:8px;cursor:pointer}',
       '#tapTrPanel .dim{color:#8a97a3;font-size:12.5px;margin:2px 0 0}',
+      '#tapTrPanel .warn{background:#fff4e0;border:1px solid #f0c987;border-radius:8px;padding:5px 8px;font-size:12.5px;color:#8a5a00;margin:6px 0 0}',
       '#tapTrBadge{position:fixed;inset-block-end:10px;inset-inline-end:10px;z-index:59;background:#12304aee;color:#fff;',
       'border-radius:20px;padding:4px 12px;font-size:12px;font-family:inherit;direction:rtl}'
     ].join('');
@@ -190,7 +201,8 @@
   }
 
   function scannedOffer(pageEl, x, y) {
-    var el = show({ left: x - 20, top: y - 20, width: 40, height: 40, bottom: y + 20, right: x + 20 });
+    var near = { left: x - 20, top: y - 20, width: 40, height: 40, bottom: y + 20, right: x + 20 };
+    var el = show(near);
     head(el);
     var t = document.createElement('p'); t.className = 'tw'; t.textContent = 'الصفحة دي صورة';
     el.appendChild(t);
@@ -201,7 +213,7 @@
     b.textContent = 'اقرأ السطر ده وترجمه';
     b.onclick = function () { ocrLine(pageEl, x, y, el); };
     el.appendChild(b);
-    place({ left: x - 20, top: y - 20, width: 40, height: 40, bottom: y + 20, right: x + 20 });
+    place(near);
   }
 
   function loadScript(src) {
@@ -213,6 +225,26 @@
     });
   }
 
+  /* grey + stretch the contrast, the same idea the app's word-card OCR uses */
+  function sharpen(c) {
+    var cx = c.getContext('2d');
+    var im = cx.getImageData(0, 0, c.width, c.height), d = im.data;
+    var lo = 255, hi = 0;
+    for (var k = 0; k < d.length; k += 4) {
+      var g = (d[k] * 0.3 + d[k + 1] * 0.59 + d[k + 2] * 0.11) | 0;
+      d[k] = d[k + 1] = d[k + 2] = g;
+      if (g < lo) lo = g;
+      if (g > hi) hi = g;
+    }
+    var span = Math.max(40, hi - lo);
+    for (var k2 = 0; k2 < d.length; k2 += 4) {
+      var v = Math.max(0, Math.min(255, ((d[k2] - lo) * 255) / span)) | 0;
+      d[k2] = d[k2 + 1] = d[k2 + 2] = v;
+    }
+    cx.putImageData(im, 0, 0);
+    return c;
+  }
+
   async function ocrLine(pageEl, x, y, el) {
     var img = pageImage(pageEl);
     if (!img) return;
@@ -221,24 +253,25 @@
     var dim = el.querySelector('.dim');
     var btn = el.querySelector('.ocrbtn');
     if (btn) btn.remove();
-    dim.textContent = 'بقرا السطر… أول مرة بياخد شوية وقت.';
+    dim.textContent = 'بقرا السطر من الصورة… أول مرة بياخد شوية وقت.';
     try {
       var r = img.getBoundingClientRect();
-      var kx = (img.width || img.naturalWidth) / r.width;
-      var ky = (img.height || img.naturalHeight) / r.height;
+      var W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
+      var kx = W / r.width, ky = H / r.height;
       var halfW = Math.min(r.width * 0.45, 260);
       var halfH = Math.max(16, Math.min(30, r.height * 0.03));
       var sx = Math.max(0, (x - r.left - halfW) * kx);
       var sy = Math.max(0, (y - r.top - halfH) * ky);
-      var sw = Math.min((img.width || img.naturalWidth) - sx, halfW * 2 * kx);
-      var sh = Math.min((img.height || img.naturalHeight) - sy, halfH * 2 * ky);
+      var sw = Math.min(W - sx, halfW * 2 * kx);
+      var sh = Math.min(H - sy, halfH * 2 * ky);
       var c = document.createElement('canvas');
-      var z = 2.2;
+      var z = Math.min(4, Math.max(2, 60 / Math.max(6, sh / ky * 0.4)));
       c.width = Math.max(40, Math.round(sw * z));
       c.height = Math.max(24, Math.round(sh * z));
       var cx = c.getContext('2d');
       cx.fillStyle = '#fff'; cx.fillRect(0, 0, c.width, c.height);
       cx.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      sharpen(c);
 
       await loadScript(OCRPATH + 'tesseract.min.js');
       var worker = await Tesseract.createWorker('ara', 1, {
@@ -257,7 +290,7 @@
           words.push({ t: txt, box: wd.bbox });
         });
       });
-      if (!words.length && res.data.text) words.push({ t: res.data.text.trim(), box: null });
+      if (!words.length && res.data.text && res.data.text.trim()) words.push({ t: res.data.text.trim(), box: null });
 
       var pick = words[0] || null;
       if (words.length > 1) {
@@ -265,8 +298,8 @@
         var tx = (x - r.left - halfW) * kx * z;
         words.forEach(function (w) {
           var m = (w.box.x0 + w.box.x1) / 2;
-          var d = Math.abs(m - tx);
-          if (d < best) { best = d; pick = w; }
+          var d2 = Math.abs(m - tx);
+          if (d2 < best) { best = d2; pick = w; }
         });
       }
       if (!pick || !pick.t) { dim.textContent = 'مقدرتش أقرا حاجة واضحة في المكان ده. جرّب تدوس على الكلمة نفسها تاني.'; return; }
@@ -275,7 +308,11 @@
       var headEl = el.querySelector('.tw');
       if (headEl) headEl.textContent = word;
       out.textContent = '…';
-      dim.textContent = 'الكلام ده مقروء من صورة، فممكن يكون فيه غلط.';
+      var warn = document.createElement('p');
+      warn.className = 'warn';
+      warn.textContent = 'الكلام اللي فوق ده مقروء من صورة الصفحة (OCR)، مش نص الكتاب. ممكن يكون فيه غلط، فاتأكد من الكلمة قبل ما تعتمد على الترجمة.';
+      el.appendChild(warn);
+      dim.textContent = '';
       place({ left: x - 20, top: y - 20, width: 40, height: 40, bottom: y + 20, right: x + 20 });
       var tr = await translate(word, isAr(word) ? 'en' : 'ar');
       if (my !== token || !panel) return;
@@ -283,6 +320,7 @@
       out.dir = 'auto';
       var foot = el.querySelector('.tm');
       if (foot) { foot.textContent = tr.engine + ' · من صورة'; }
+      place({ left: x - 20, top: y - 20, width: 40, height: 40, bottom: y + 20, right: x + 20 });
     } catch (e) {
       if (my !== token || !panel) return;
       dim.textContent = 'مش عارف أقرا الصورة دلوقتي (' + (e.message || e) + ')';
@@ -300,8 +338,8 @@
       if (sel) { meaning(sel.text, sel.rect); return; }
       var hit = wordAt(x, y);
       if (hit) { meaning(hit.word, hit.rect); return; }
-      var page = document.elementFromPoint(x, y);
-      page = page && page.closest ? page.closest('.page') : null;
+      var under = document.elementFromPoint(x, y);
+      var page = under && under.closest ? under.closest('.page') : null;
       if (!page) return;
       var img = pageImage(page);
       if (img && !page.querySelector('.textLayer span')) scannedOffer(page, x, y);
@@ -316,7 +354,4 @@
   var sc = document.getElementById('scroller');
   if (sc) sc.addEventListener('scroll', hide, { passive: true });
   window.addEventListener('resize', hide);
-
-  /* ---------- a small mark so a test page is obvious ---------- */
-  document.addEventListener('DOMContentLoaded', function () { });
 })();
