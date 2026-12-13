@@ -258,14 +258,15 @@
       var r = img.getBoundingClientRect();
       var W = img.width || img.naturalWidth, H = img.height || img.naturalHeight;
       var kx = W / r.width, ky = H / r.height;
-      var halfW = Math.min(r.width * 0.45, 260);
-      var halfH = Math.max(16, Math.min(30, r.height * 0.03));
-      var sx = Math.max(0, (x - r.left - halfW) * kx);
-      var sy = Math.max(0, (y - r.top - halfH) * ky);
-      var sw = Math.min(W - sx, halfW * 2 * kx);
-      var sh = Math.min(H - sy, halfH * 2 * ky);
+      /* read a wide band around the finger, not a narrow strip: the reader gets the layout of
+         the line right, which is what makes the words come out clean */
+      var band = Math.max(60, Math.round(H * 0.14));
+      var tapY = (y - r.top) * ky;
+      var sy = Math.max(0, Math.min(H - 20, Math.round(tapY - band)));
+      var sh = Math.min(H - sy, band * 2);
+      var sx = 0, sw = W;
       var c = document.createElement('canvas');
-      var z = Math.min(4, Math.max(2, 60 / Math.max(6, sh / ky * 0.4)));
+      var z = Math.min(3, Math.max(1.5, 1700 / Math.max(1, W)));
       c.width = Math.max(40, Math.round(sw * z));
       c.height = Math.max(24, Math.round(sh * z));
       var cx = c.getContext('2d');
@@ -295,7 +296,7 @@
       var pick = words[0] || null;
       if (words.length > 1) {
         var best = 1e9;
-        var tx = (x - r.left - halfW) * kx * z;
+        var tx = (x - r.left) * kx * z;
         words.forEach(function (w) {
           var m = (w.box.x0 + w.box.x1) / 2;
           var d2 = Math.abs(m - tx);
