@@ -370,6 +370,8 @@ const RECITERS = [   /* add more reciters here; id = audio edition on cdn.islami
   /* المصحف المعلم (teaching recitation) is not on the islamic.network CDN. everyayah hosts it
      per ayah as SSSAAA.mp3, so this reciter carries its own folder name instead of a CDN edition. */
   { id: 'husary-muallim', name: 'محمود خليل الحصري (المعلم) · Husary al-Muallim', everyayah: 'Husary_Muallim_128kbps' },
+  /* الشيخ يقرأ الآية ثم يعيدها الطفل بعده (ترديد الأطفال) — same everyayah folder layout. */
+  { id: 'minshawi-kids', name: 'محمد صديق المنشاوي (المعلم) · مع ترديد الأطفال · Minshawi with children', everyayah: 'Minshawy_Teacher_128kbps' },
 ];
 const AYAH_GLOBAL = (() => { const start = [0]; META.forEach((m, i) => start[i + 1] = start[i] + m[4]); return (s, a) => start[s - 1] + a; })();
 let QA = { audio: null, key: null, loop: false };
